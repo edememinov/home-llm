@@ -12,6 +12,9 @@ from homeassistant.helpers import intent
 from custom_components.llama_conversation.conversation import LocalLLMAgent
 from custom_components.llama_conversation.const import (
     CONF_CHAT_MODEL,
+    CONF_ENABLE_PLAN_MODE,
+    CONF_PLAN_MODE_MAX_QUESTIONS,
+    CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
     CONF_MAX_TOOL_CALL_ITERATIONS,
     CONF_PROMPT,
     CONF_REFRESH_SYSTEM_PROMPT,
@@ -385,3 +388,108 @@ async def test_async_process_trims_remembered_history_before_generation(monkeypa
     assert isinstance(seen[0], SystemContent)
     assert seen[1].content == "u2"
     assert seen[2].content == "a2"
+
+
+@pytest.mark.asyncio
+async def test_plan_mode_collects_questions_then_generates_yaml(monkeypatch, hass):
+    client = DummyClient(hass)
+    subentry = DummySubentry()
+    subentry.data[CONF_ENABLE_PLAN_MODE] = True
+    subentry.data[CONF_PLAN_MODE_REQUIRE_CONFIRMATION] = True
+    subentry.data[CONF_PLAN_MODE_MAX_QUESTIONS] = 3
+    entry = DummyEntry(subentry=subentry, runtime_data=client)
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry
+
+    @contextmanager
+    def fake_chat_session(_hass, _conversation_id):
+        yield FakeChatSession()
+
+    @contextmanager
+    def fake_chat_log(_hass, _session, _user_input):
+        yield FakeChatLog()
+
+    monkeypatch.setattr(
+        "custom_components.llama_conversation.conversation.chat_session.async_get_chat_session",
+        fake_chat_session,
+    )
+    monkeypatch.setattr(
+        "custom_components.llama_conversation.conversation.conversation.async_get_chat_log",
+        fake_chat_log,
+    )
+
+    agent = LocalLLMAgent(hass, entry, subentry, client)
+
+    first = await agent.async_process(
+        ConversationInput(
+            text="Create a Home Assistant automation YAML",
+            context=None,
+            conversation_id="conv-plan",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id="agent-1",
+        )
+    )
+    assert "Plan mode enabled" in first.response.speech["plain"]["speech"]
+    assert len(client.seen_conversations) == 0
+
+    second = await agent.async_process(
+        ConversationInput(
+            text="Turn on porch lights at sunset",
+            context=None,
+            conversation_id="conv-plan",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id="agent-1",
+        )
+    )
+    assert "trigger" in second.response.speech["plain"]["speech"].lower()
+    assert len(client.seen_conversations) == 0
+
+    third = await agent.async_process(
+        ConversationInput(
+            text="Trigger at sunset",
+            context=None,
+            conversation_id="conv-plan",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id="agent-1",
+        )
+    )
+    assert "conditions" in third.response.speech["plain"]["speech"].lower()
+    assert len(client.seen_conversations) == 0
+
+    fourth = await agent.async_process(
+        ConversationInput(
+            text="none",
+            context=None,
+            conversation_id="conv-plan",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id="agent-1",
+        )
+    )
+    assert "generate yaml" in fourth.response.speech["plain"]["speech"].lower()
+    assert len(client.seen_conversations) == 0
+
+    final = await agent.async_process(
+        ConversationInput(
+            text="generate yaml",
+            context=None,
+            conversation_id="conv-plan",
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id="agent-1",
+        )
+    )
+    assert final.response.speech["plain"]["speech"] == "hello from llm"
+    assert len(client.seen_conversations) == 1
+    assert any(
+        isinstance(message, conversation.UserContent)
+        and "Plan mode summary" in message.content
+        for message in client.seen_conversations[0]
+    )

@@ -26,10 +26,14 @@ from custom_components.llama_conversation.const import (
     CONF_GBNF_GRAMMAR_FILE,
     CONF_LLAMACPP_BATCH_SIZE,
     CONF_LLAMACPP_BATCH_THREAD_COUNT,
+    CONF_LLAMACPP_MM_PROJECTOR_FILE,
     CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
     CONF_LLAMACPP_THREAD_COUNT,
     CONF_MAX_TOKENS,
     CONF_MIN_P,
+    CONF_ENABLE_PLAN_MODE,
+    CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
+    CONF_PLAN_MODE_MAX_QUESTIONS,
     CONF_NUM_IN_CONTEXT_EXAMPLES,
     CONF_OLLAMA_JSON_MODE,
     CONF_OLLAMA_KEEP_ALIVE_MIN,
@@ -52,6 +56,9 @@ from custom_components.llama_conversation.const import (
     DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION,
     DEFAULT_LLAMACPP_THREAD_COUNT,
     DEFAULT_NUM_IN_CONTEXT_EXAMPLES,
+    DEFAULT_ENABLE_PLAN_MODE,
+    DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION,
+    DEFAULT_PLAN_MODE_MAX_QUESTIONS,
     DEFAULT_OLLAMA_KEEP_ALIVE_MIN,
     DEFAULT_OLLAMA_JSON_MODE,
     DEFAULT_PROMPT,
@@ -126,6 +133,7 @@ def test_schema_llama_cpp_defaults_and_overrides(hass: HomeAssistant):
         CONF_LLAMACPP_BATCH_SIZE,
         CONF_LLAMACPP_THREAD_COUNT,
         CONF_LLAMACPP_BATCH_THREAD_COUNT,
+        CONF_LLAMACPP_MM_PROJECTOR_FILE,
         CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
     }
     assert expected_keys.issubset({getattr(k, "schema", None) for k in schema})
@@ -175,6 +183,9 @@ def test_schema_generic_openai_options_preserved(hass: HomeAssistant):
     assert _get_default(schema, CONF_TOP_P) == DEFAULT_TOP_P
     assert _get_default(schema, CONF_REQUEST_TIMEOUT) == DEFAULT_REQUEST_TIMEOUT
     assert _get_default(schema, CONF_ENABLE_STREAMING) is DEFAULT_ENABLE_STREAMING
+    assert _get_default(schema, CONF_ENABLE_PLAN_MODE) is DEFAULT_ENABLE_PLAN_MODE
+    assert _get_default(schema, CONF_PLAN_MODE_REQUIRE_CONFIRMATION) is DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION
+    assert _get_default(schema, CONF_PLAN_MODE_MAX_QUESTIONS) == DEFAULT_PLAN_MODE_MAX_QUESTIONS
     assert _get_suggested(schema, CONF_TOP_P) == 0.25
     assert _get_suggested(schema, CONF_REQUEST_TIMEOUT) == 321
     # Base prompt options still present

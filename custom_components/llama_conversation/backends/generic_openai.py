@@ -70,6 +70,10 @@ class GenericOpenAIAPIClient(LocalLLMClient):
         ssl = client_options[CONF_SSL]
         path = "/" + client_options[CONF_API_PATH]
         return f"Generic OpenAI at '{format_url(hostname=host, port=port, ssl=ssl, path=path)}'"
+
+    def _supports_vision(self, entity_options: dict[str, Any]) -> bool:
+        """OpenAI-compatible chat backends can accept image content parts."""
+        return True
     
     @staticmethod
     async def async_validate_connection(hass: HomeAssistant, user_input: Dict[str, Any]) -> str | None:

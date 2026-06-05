@@ -76,6 +76,9 @@ from .const import (
     CONF_TOOL_RESPONSE_AS_STRING,
     CONF_ENABLE_TOOL_SEARCH,
     CONF_MAX_TOOLS,
+    CONF_ENABLE_PLAN_MODE,
+    CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
+    CONF_PLAN_MODE_MAX_QUESTIONS,
     CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
     CONF_USE_GBNF_GRAMMAR,
     CONF_GBNF_GRAMMAR_FILE,
@@ -103,6 +106,7 @@ from .const import (
     CONF_LLAMACPP_BATCH_THREAD_COUNT,
     CONF_LLAMACPP_REINSTALL,
     CONF_LLAMACPP_CACHE_SIZE_MB,
+    CONF_LLAMACPP_MM_PROJECTOR_FILE,
     DEFAULT_CHAT_MODEL,
     DEFAULT_PORT,
     DEFAULT_SSL,
@@ -133,6 +137,9 @@ from .const import (
     DEFAULT_TOOL_RESPONSE_AS_STRING,
     DEFAULT_ENABLE_TOOL_SEARCH,
     DEFAULT_MAX_TOOLS,
+    DEFAULT_ENABLE_PLAN_MODE,
+    DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION,
+    DEFAULT_PLAN_MODE_MAX_QUESTIONS,
     DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION,
     DEFAULT_USE_GBNF_GRAMMAR,
     DEFAULT_GBNF_GRAMMAR_FILE,
@@ -155,6 +162,7 @@ from .const import (
     DEFAULT_LLAMACPP_THREAD_COUNT,
     DEFAULT_LLAMACPP_BATCH_THREAD_COUNT,
     DEFAULT_LLAMACPP_CACHE_SIZE_MB,
+    DEFAULT_LLAMACPP_MM_PROJECTOR_FILE,
     BACKEND_TYPE_LLAMA_CPP,
     BACKEND_TYPE_TEXT_GEN_WEBUI,
     BACKEND_TYPE_GENERIC_OPENAI,
@@ -691,6 +699,21 @@ def local_llama_config_option_schema(
             description={"suggested_value": options.get(CONF_MAX_TOOLS, DEFAULT_MAX_TOOLS)},
             default=options.get(CONF_MAX_TOOLS, DEFAULT_MAX_TOOLS),
         ): NumberSelector(NumberSelectorConfig(min=1, max=512, step=1, mode=NumberSelectorMode.BOX)),
+        vol.Required(
+            CONF_ENABLE_PLAN_MODE,
+            description={"suggested_value": options.get(CONF_ENABLE_PLAN_MODE, DEFAULT_ENABLE_PLAN_MODE)},
+            default=options.get(CONF_ENABLE_PLAN_MODE, DEFAULT_ENABLE_PLAN_MODE),
+        ): BooleanSelector(BooleanSelectorConfig()),
+        vol.Required(
+            CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
+            description={"suggested_value": options.get(CONF_PLAN_MODE_REQUIRE_CONFIRMATION, DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION)},
+            default=options.get(CONF_PLAN_MODE_REQUIRE_CONFIRMATION, DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION),
+        ): BooleanSelector(BooleanSelectorConfig()),
+        vol.Required(
+            CONF_PLAN_MODE_MAX_QUESTIONS,
+            description={"suggested_value": options.get(CONF_PLAN_MODE_MAX_QUESTIONS, DEFAULT_PLAN_MODE_MAX_QUESTIONS)},
+            default=options.get(CONF_PLAN_MODE_MAX_QUESTIONS, DEFAULT_PLAN_MODE_MAX_QUESTIONS),
+        ): NumberSelector(NumberSelectorConfig(min=2, max=12, step=1, mode=NumberSelectorMode.BOX)),
     }
 
     if subentry_type == ai_task.DOMAIN:
@@ -856,6 +879,11 @@ def local_llama_config_option_schema(
                 description={"suggested_value": options.get(CONF_LLAMACPP_CACHE_SIZE_MB)},
                 default=DEFAULT_LLAMACPP_CACHE_SIZE_MB,
             ): NumberSelector(NumberSelectorConfig(min=0, max=1024, step=1)),
+            vol.Optional(
+                CONF_LLAMACPP_MM_PROJECTOR_FILE,
+                description={"suggested_value": options.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, DEFAULT_LLAMACPP_MM_PROJECTOR_FILE)},
+                default=options.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, DEFAULT_LLAMACPP_MM_PROJECTOR_FILE),
+            ): str,
             vol.Required(
                 CONF_USE_GBNF_GRAMMAR,
                 description={"suggested_value": options.get(CONF_USE_GBNF_GRAMMAR)},
@@ -1078,6 +1106,9 @@ def local_llama_config_option_schema(
         CONF_TOOL_RESPONSE_AS_STRING,
         CONF_ENABLE_TOOL_SEARCH,
         CONF_MAX_TOOLS,
+        CONF_ENABLE_PLAN_MODE,
+        CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
+        CONF_PLAN_MODE_MAX_QUESTIONS,
         CONF_USE_GBNF_GRAMMAR,
         CONF_GBNF_GRAMMAR_FILE,
         # integration specific options
@@ -1096,6 +1127,7 @@ def local_llama_config_option_schema(
         CONF_LLAMACPP_BATCH_SIZE,
         CONF_LLAMACPP_THREAD_COUNT,
         CONF_LLAMACPP_BATCH_THREAD_COUNT,
+        CONF_LLAMACPP_MM_PROJECTOR_FILE,
         CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
         CONF_TEXT_GEN_WEBUI_ADMIN_KEY,
         CONF_TEXT_GEN_WEBUI_PRESET,

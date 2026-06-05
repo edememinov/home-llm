@@ -496,19 +496,26 @@ def get_oai_formatted_messages(
                 "content": message.content
             })
         elif message.role == "user":
-            images: list[str] = []
+            images: list[dict[str, str]] = []
             for attachment in message.attachments or ():
                 if not attachment.mime_type.startswith("image/"):
                     raise HomeAssistantError(
                         translation_domain=DOMAIN,
                         translation_key="unsupported_attachment_type",
                     )
-                images.append(get_file_contents_base64(attachment.path))
+                images.append({
+                    "mime_type": attachment.mime_type,
+                    "base64": get_file_contents_base64(attachment.path),
+                })
 
             if user_content_as_list:
                 content = [{ "type": "text", "text": message.content }]
                 for image in images:
-                    content.append({ "type": "image_url", "image_url": {"url": image } })
+                    # OpenAI-compatible vision expects an image URL; use an inline data URL.
+                    content.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{image['mime_type']};base64,{image['base64']}"},
+                    })
 
                 messages.append({
                     "role": "user",
@@ -520,7 +527,8 @@ def get_oai_formatted_messages(
                     "content": message.content
                 }
                 if images:
-                    message["images"] = images
+                    # Ollama-style APIs expect raw base64 image strings in the `images` field.
+                    message["images"] = [img["base64"] for img in images]
                 messages.append(message)
         elif message.role == "assistant":
             if message.tool_calls:

@@ -112,6 +112,10 @@ class OllamaAPIClient(LocalLLMClient):
         path = _normalize_path(client_options.get(CONF_API_PATH, DEFAULT_API_PATH))
         return f"Ollama at '{format_url(hostname=host, port=port, ssl=ssl, path=path)}'"
 
+    def _supports_vision(self, entity_options: dict[str, Any]) -> bool:
+        """Ollama chat supports image attachments via the `images` field."""
+        return True
+
     @staticmethod
     async def async_validate_connection(hass: HomeAssistant, user_input: Dict[str, Any]) -> str | None:
         api_key = user_input.get(CONF_API_KEY)

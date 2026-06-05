@@ -1,7 +1,8 @@
 """Defines the various LLM Backend Agents"""
 from __future__ import annotations
-from typing import Literal, List, Tuple, Any
+from typing import Literal, List, Tuple, Any, Dict
 import logging
+import re
 
 from homeassistant.components.conversation import ConversationInput, ConversationResult, ConversationEntity
 from homeassistant.components.conversation.models import AbstractConversationAgent
@@ -25,6 +26,9 @@ from .const import (
     CONF_MAX_TOOL_CALL_ITERATIONS,
     CONF_THINKING_PREFIX,
     CONF_THINKING_SUFFIX,
+    CONF_ENABLE_PLAN_MODE,
+    CONF_PLAN_MODE_REQUIRE_CONFIRMATION,
+    CONF_PLAN_MODE_MAX_QUESTIONS,
     DEFAULT_PROMPT,
     DEFAULT_REFRESH_SYSTEM_PROMPT,
     DEFAULT_REMEMBER_CONVERSATION,
@@ -32,10 +36,36 @@ from .const import (
     DEFAULT_MAX_TOOL_CALL_ITERATIONS,
     DEFAULT_THINKING_PREFIX,
     DEFAULT_THINKING_SUFFIX,
+    DEFAULT_ENABLE_PLAN_MODE,
+    DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION,
+    DEFAULT_PLAN_MODE_MAX_QUESTIONS,
     DOMAIN,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+PLAN_AUTOMATION_QUESTIONS = [
+    "What should this automation accomplish?",
+    "What should trigger it (state/event/time), and when exactly?",
+    "Do you want any conditions before it runs? If none, say 'none'.",
+    "What exact actions should run?",
+    "Which entity IDs are involved?",
+    "Any timing constraints, delays, cooldowns, or automation mode preference?",
+]
+
+PLAN_TEMPLATE_QUESTIONS = [
+    "What type of Home Assistant template do you want (template sensor, binary_sensor, trigger template, etc.)?",
+    "What should the template compute or output?",
+    "Which entity IDs and attributes should it use?",
+    "How should unknown or unavailable values be handled?",
+    "Any formatting requirements for the output value/attributes?",
+]
+
+PLAN_START_RE = re.compile(r"\b(automation|template|yaml|jinja)\b", re.IGNORECASE)
+PLAN_AUTOMATION_RE = re.compile(r"\bautomation\b", re.IGNORECASE)
+PLAN_TEMPLATE_RE = re.compile(r"\btemplate|jinja\b", re.IGNORECASE)
+PLAN_CANCEL_RE = re.compile(r"\b(cancel|stop|reset)\b", re.IGNORECASE)
+PLAN_CONFIRM_RE = re.compile(r"\b(generate|create|output|produce|continue|proceed)\b.*\b(yaml|automation|template)\b|^generate yaml$", re.IGNORECASE)
 
 async def async_setup_entry(hass: HomeAssistant, entry: LocalLLMConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> bool:
     """Set up Local LLM Conversation from a config entry."""
@@ -85,6 +115,119 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
         """Return a list of supported languages."""
         return MATCH_ALL
 
+    def _plan_mode_state(self, conversation_id: str | None) -> Dict[str, Any]:
+        store = self.hass.data.setdefault(DOMAIN, {}).setdefault("plan_mode_state", {})
+        state_key = f"{self.entry_id}:{self.subentry_id}:{conversation_id or 'default'}"
+        if state_key not in store:
+            store[state_key] = {"active": False}
+        return store[state_key]
+
+    @staticmethod
+    def _build_plan_questions(mode: str, max_questions: int) -> List[str]:
+        base_questions = PLAN_TEMPLATE_QUESTIONS if mode == "template" else PLAN_AUTOMATION_QUESTIONS
+        return base_questions[: max(2, min(max_questions, len(base_questions)))]
+
+    @staticmethod
+    def _build_plan_summary(state: Dict[str, Any]) -> str:
+        mode = state.get("mode", "automation")
+        questions = state.get("questions", [])
+        answers = state.get("answers", [])
+        summary_lines = [
+            f"Plan mode summary for Home Assistant {mode} YAML:",
+            "Use these confirmed requirements:",
+        ]
+        for question, answer in zip(questions, answers):
+            summary_lines.append(f"- {question}")
+            summary_lines.append(f"  Answer: {answer}")
+        summary_lines.append("Return valid Home Assistant YAML only. Do not include markdown code fences.")
+        return "\n".join(summary_lines)
+
+    def _create_speech_response(self, language: str, speech: str, conversation_id: str | None) -> ConversationResult:
+        intent_response = intent.IntentResponse(language=language)
+        intent_response.async_set_speech(speech)
+        return ConversationResult(response=intent_response, conversation_id=conversation_id)
+
+    def _plan_mode_gate(
+        self,
+        user_input: ConversationInput,
+        max_questions: int,
+        require_confirmation: bool,
+    ) -> tuple[ConversationResult | None, str | None]:
+        state = self._plan_mode_state(user_input.conversation_id)
+        text = (user_input.text or "").strip()
+        text_lower = text.lower()
+
+        if state.get("active") and PLAN_CANCEL_RE.search(text_lower):
+            state.clear()
+            state["active"] = False
+            return self._create_speech_response(
+                user_input.language,
+                "Plan mode canceled. Tell me when you want to start planning again.",
+                user_input.conversation_id,
+            ), None
+
+        if not state.get("active"):
+            if not PLAN_START_RE.search(text_lower):
+                return None, None
+
+            mode = "template" if PLAN_TEMPLATE_RE.search(text_lower) else "automation"
+            questions = self._build_plan_questions(mode, max_questions)
+            state.clear()
+            state.update(
+                {
+                    "active": True,
+                    "mode": mode,
+                    "questions": questions,
+                    "answers": [],
+                    "awaiting_confirmation": False,
+                }
+            )
+
+            return self._create_speech_response(
+                user_input.language,
+                f"Plan mode enabled for {mode} YAML. {questions[0]}",
+                user_input.conversation_id,
+            ), None
+
+        if state.get("awaiting_confirmation"):
+            if require_confirmation and not PLAN_CONFIRM_RE.search(text_lower):
+                return self._create_speech_response(
+                    user_input.language,
+                    "I have enough details. Reply with 'generate yaml' when you are ready for the final YAML.",
+                    user_input.conversation_id,
+                ), None
+
+            plan_summary = self._build_plan_summary(state)
+            state.clear()
+            state["active"] = False
+            return None, plan_summary
+
+        answers = state.get("answers", [])
+        questions = state.get("questions", [])
+        answers.append(text)
+        state["answers"] = answers
+
+        if len(answers) < len(questions):
+            next_question = questions[len(answers)]
+            return self._create_speech_response(
+                user_input.language,
+                next_question,
+                user_input.conversation_id,
+            ), None
+
+        state["awaiting_confirmation"] = True
+        if require_confirmation:
+            return self._create_speech_response(
+                user_input.language,
+                "I have all required details. Reply with 'generate yaml' and I will produce the final YAML.",
+                user_input.conversation_id,
+            ), None
+
+        plan_summary = self._build_plan_summary(state)
+        state.clear()
+        state["active"] = False
+        return None, plan_summary
+
     async def async_process(
         self, user_input: ConversationInput
     ) -> ConversationResult:
@@ -100,6 +243,9 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
             remember_conversation = self.runtime_options.get(CONF_REMEMBER_CONVERSATION, DEFAULT_REMEMBER_CONVERSATION)
             remember_num_interactions = self.runtime_options.get(CONF_REMEMBER_NUM_INTERACTIONS, DEFAULT_REMEMBER_NUM_INTERACTIONS)
             max_tool_call_iterations = self.runtime_options.get(CONF_MAX_TOOL_CALL_ITERATIONS, DEFAULT_MAX_TOOL_CALL_ITERATIONS)
+            enable_plan_mode = self.runtime_options.get(CONF_ENABLE_PLAN_MODE, DEFAULT_ENABLE_PLAN_MODE)
+            require_plan_confirmation = self.runtime_options.get(CONF_PLAN_MODE_REQUIRE_CONFIRMATION, DEFAULT_PLAN_MODE_REQUIRE_CONFIRMATION)
+            plan_mode_max_questions = int(self.runtime_options.get(CONF_PLAN_MODE_MAX_QUESTIONS, DEFAULT_PLAN_MODE_MAX_QUESTIONS))
             llm_api: llm.APIInstance | None = None
             if self.runtime_options.get(CONF_LLM_HASS_API):
                 try:
@@ -152,6 +298,17 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
                     message_history.append(system_prompt)
                 else:
                     message_history[0] = system_prompt
+
+            if enable_plan_mode:
+                plan_result, plan_summary = self._plan_mode_gate(
+                    user_input,
+                    plan_mode_max_questions,
+                    require_plan_confirmation,
+                )
+                if plan_result is not None:
+                    return plan_result
+                if plan_summary:
+                    message_history.append(conversation.UserContent(content=plan_summary))
 
             tool_calls: List[Tuple[llm.ToolInput, Any]] = []
             # if max tool calls is 0 then we expect to generate the response & tool call in one go

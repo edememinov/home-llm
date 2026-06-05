@@ -43,6 +43,7 @@ from custom_components.llama_conversation.const import (
     CONF_LLAMACPP_THREAD_COUNT,
     CONF_LLAMACPP_BATCH_THREAD_COUNT,
     CONF_LLAMACPP_CACHE_SIZE_MB,
+    CONF_LLAMACPP_MM_PROJECTOR_FILE,
     CONF_INSTALLED_LLAMACPP_VERSION,
     DEFAULT_ENABLE_LEGACY_TOOL_CALLING,
     DEFAULT_TOOL_RESPONSE_AS_STRING,
@@ -64,6 +65,7 @@ from custom_components.llama_conversation.const import (
     DEFAULT_LLAMACPP_THREAD_COUNT,
     DEFAULT_LLAMACPP_BATCH_THREAD_COUNT,
     DEFAULT_LLAMACPP_CACHE_SIZE_MB,
+    DEFAULT_LLAMACPP_MM_PROJECTOR_FILE,
     DOMAIN,
     CONF_RESPONSE_JSON_SCHEMA,
 )
@@ -94,6 +96,7 @@ def snapshot_settings(options: dict[str, Any]) -> dict[str, Any]:
         CONF_LLAMACPP_THREAD_COUNT: options.get(CONF_LLAMACPP_THREAD_COUNT, DEFAULT_LLAMACPP_THREAD_COUNT),
         CONF_LLAMACPP_BATCH_THREAD_COUNT: options.get(CONF_LLAMACPP_BATCH_THREAD_COUNT, DEFAULT_LLAMACPP_BATCH_THREAD_COUNT),
         CONF_LLAMACPP_CACHE_SIZE_MB: options.get(CONF_LLAMACPP_CACHE_SIZE_MB, DEFAULT_LLAMACPP_CACHE_SIZE_MB),
+        CONF_LLAMACPP_MM_PROJECTOR_FILE: options.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, DEFAULT_LLAMACPP_MM_PROJECTOR_FILE),
         CONF_LLAMACPP_ENABLE_FLASH_ATTENTION: options.get(CONF_LLAMACPP_ENABLE_FLASH_ATTENTION, DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION),
         CONF_INSTALLED_LLAMACPP_VERSION: options.get(CONF_INSTALLED_LLAMACPP_VERSION, ""),
         CONF_GBNF_GRAMMAR_FILE: options.get(CONF_GBNF_GRAMMAR_FILE, DEFAULT_GBNF_GRAMMAR_FILE),
@@ -130,6 +133,11 @@ class LlamaCppClient(LocalLLMClient):
         self.last_updated_entities = {}
         self.cache_refresh_after_cooldown = False
         self.model_lock = threading.Lock()
+
+    def _supports_vision(self, entity_options: dict[str, Any]) -> bool:
+        """Vision is supported when a valid LLaVA projector file is configured."""
+        mmproj = entity_options.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, DEFAULT_LLAMACPP_MM_PROJECTOR_FILE)
+        return bool(mmproj and os.path.isfile(mmproj))
 
     @staticmethod
     def get_name(client_options: dict[str, Any]):
@@ -181,6 +189,23 @@ class LlamaCppClient(LocalLLMClient):
         _LOGGER.debug(f"Loading model '{model_path}'...")
         model_settings = snapshot_settings(entity_options)
 
+        chat_handler = None
+        mmproj_path = str(model_settings.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, "") or "").strip()
+        if mmproj_path:
+            if os.path.isfile(mmproj_path):
+                try:
+                    chat_format_module = importlib.import_module("llama_cpp.llama_chat_format")
+                    llava_handler_cls = getattr(chat_format_module, "Llava15ChatHandler", None)
+                    if llava_handler_cls is not None:
+                        chat_handler = llava_handler_cls(clip_model_path=mmproj_path)
+                        _LOGGER.info("Enabled local vision with mmproj '%s'", mmproj_path)
+                    else:
+                        _LOGGER.warning("llama_cpp.llama_chat_format.Llava15ChatHandler is unavailable; local vision disabled")
+                except Exception:
+                    _LOGGER.exception("Failed to initialize LLaVA chat handler; local vision disabled")
+            else:
+                _LOGGER.warning("Configured mmproj file was not found at '%s'; local vision disabled", mmproj_path)
+
         llm = Llama(
             model_path=model_path,
             n_ctx=int(model_settings[CONF_CONTEXT_LENGTH]),
@@ -188,6 +213,7 @@ class LlamaCppClient(LocalLLMClient):
             n_threads=int(model_settings[CONF_LLAMACPP_THREAD_COUNT]),
             n_threads_batch=int(model_settings[CONF_LLAMACPP_BATCH_THREAD_COUNT]),
             flash_attn=model_settings[CONF_LLAMACPP_ENABLE_FLASH_ATTENTION],
+            chat_handler=chat_handler,
         )
         _LOGGER.debug("Model loaded")
 
@@ -249,6 +275,8 @@ class LlamaCppClient(LocalLLMClient):
             should_reload = True
         elif loaded_options[CONF_LLAMACPP_CACHE_SIZE_MB] != entity_options.get(CONF_LLAMACPP_CACHE_SIZE_MB, DEFAULT_LLAMACPP_CACHE_SIZE_MB):
             should_reload = True
+        elif loaded_options[CONF_LLAMACPP_MM_PROJECTOR_FILE] != entity_options.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, DEFAULT_LLAMACPP_MM_PROJECTOR_FILE):
+            should_reload = True
         elif loaded_options[CONF_INSTALLED_LLAMACPP_VERSION] != entity_options.get(CONF_INSTALLED_LLAMACPP_VERSION):
             should_reload = True
             _LOGGER.debug(f"Reloading llama.cpp...")
@@ -263,6 +291,23 @@ class LlamaCppClient(LocalLLMClient):
             _LOGGER.debug(f"Reloading model '{model_path}'...")
             model_settings = snapshot_settings(entity_options)
 
+            chat_handler = None
+            mmproj_path = str(model_settings.get(CONF_LLAMACPP_MM_PROJECTOR_FILE, "") or "").strip()
+            if mmproj_path:
+                if os.path.isfile(mmproj_path):
+                    try:
+                        chat_format_module = importlib.import_module("llama_cpp.llama_chat_format")
+                        llava_handler_cls = getattr(chat_format_module, "Llava15ChatHandler", None)
+                        if llava_handler_cls is not None:
+                            chat_handler = llava_handler_cls(clip_model_path=mmproj_path)
+                            _LOGGER.info("Enabled local vision with mmproj '%s'", mmproj_path)
+                        else:
+                            _LOGGER.warning("llama_cpp.llama_chat_format.Llava15ChatHandler is unavailable; local vision disabled")
+                    except Exception:
+                        _LOGGER.exception("Failed to initialize LLaVA chat handler; local vision disabled")
+                else:
+                    _LOGGER.warning("Configured mmproj file was not found at '%s'; local vision disabled", mmproj_path)
+
             Llama: type[LlamaType] = getattr(self.llama_cpp_module, "Llama")
             llm = Llama(
                 model_path=model_path,
@@ -271,6 +316,7 @@ class LlamaCppClient(LocalLLMClient):
                 n_threads=int(model_settings[CONF_LLAMACPP_THREAD_COUNT]),
                 n_threads_batch=int(model_settings[CONF_LLAMACPP_BATCH_THREAD_COUNT]),
                 flash_attn=model_settings[CONF_LLAMACPP_ENABLE_FLASH_ATTENTION],
+                chat_handler=chat_handler,
             )
             _LOGGER.debug("Model loaded")
 
@@ -467,7 +513,11 @@ class LlamaCppClient(LocalLLMClient):
 
         _LOGGER.debug(f"Options: {entity_options}")
 
-        messages = get_oai_formatted_messages(conversation, tool_result_to_str=tool_response_as_string)
+        messages = get_oai_formatted_messages(
+            conversation,
+            user_content_as_list=self._supports_vision(entity_options),
+            tool_result_to_str=tool_response_as_string,
+        )
         tools = None
         if llm_api and not enable_legacy_tool_calling:
             tools = get_oai_formatted_tools(
@@ -535,7 +585,11 @@ class LlamaCppClient(LocalLLMClient):
 
         _LOGGER.debug(f"Options: {entity_options}")
 
-        messages = get_oai_formatted_messages(conversation, tool_result_to_str=tool_response_as_string)
+        messages = get_oai_formatted_messages(
+            conversation,
+            user_content_as_list=self._supports_vision(entity_options),
+            tool_result_to_str=tool_response_as_string,
+        )
         tools = None
         if llm_api and not enable_legacy_tool_calling:
             tools = get_oai_formatted_tools(
