@@ -1,8 +1,18 @@
 # Home LLM
 
+## Unofficial Mirror Notice
+
+This repository is an **unofficial mirror** of the Home LLM project for distribution compatibility.
+
+- Original project author: **Alex O'Connell**
+- Canonical upstream repository: **https://github.com/acon96/home-llm**
+- This mirror is maintained for packaging/distribution workflows and does **not** claim authorship of the original project.
+
+If you are looking for the official source, issue tracker, and primary releases, use the upstream repository above.
+
 Control your Home Assistant smart home with a **completely local** Large Language Model. No cloud services and no subscriptions needed. Just privacy-focused AI running entirely on your own hardware.
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=Integration&repository=home-llm&owner=acon96)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=Integration&repository=home-llm&owner=edememinov)
 
 ## What is Home LLM?
 
@@ -114,6 +124,7 @@ The fine-tuning dataset and training scripts are included in this repository:
 - [Backend Configuration](./docs/Backend%20Configuration.md) – Detailed backend options
 - [Model Prompting](./docs/Model%20Prompting.md) – Customize system prompts
 - [AI Tasks](./docs/AI%20Tasks.md) – Using AI in automations
+- [Mirror Policy](./docs/Mirror%20Policy.md) – Upstream attribution and mirror intent
 
 ---
 
