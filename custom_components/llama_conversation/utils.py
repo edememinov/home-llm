@@ -34,6 +34,10 @@ from .const import (
     SERVICE_TOOL_ALLOWED_SERVICES,
     SERVICE_TOOL_ALLOWED_DOMAINS,
     SERVICE_TOOL_NAME,
+    CONF_ENABLE_TOOL_SEARCH,
+    DEFAULT_ENABLE_TOOL_SEARCH,
+    CONF_MAX_TOOLS,
+    DEFAULT_MAX_TOOLS,
 )
 
 from typing import TYPE_CHECKING
@@ -44,6 +48,11 @@ else:
     ChatCompletionTool = Any
 
 _LOGGER = logging.getLogger(__name__)
+
+TOOL_SEARCH_STOP_WORDS = {
+    "a", "an", "and", "at", "by", "for", "from", "in", "is", "it", "of", "on", "or", "the", "to", "with",
+    "please", "can", "could", "would", "should", "want", "need", "set", "make", "turn", "get", "show", "tell",
+}
 
 
 class MissingQuantizationException(Exception):
@@ -349,11 +358,104 @@ def install_llama_cpp_python(
 def format_url(*, hostname: str, port: str, ssl: bool, path: str):
     return f"{'https' if ssl else 'http'}://{hostname}{ ':' + port if port else ''}{path}"
 
-def get_oai_formatted_tools(llm_api: llm.APIInstance, domains: list[str]) -> List[ChatCompletionTool]:    
+def _tokenize_for_tool_search(text: str) -> list[str]:
+    tokens = []
+    for token in re.findall(r"[a-zA-Z0-9_]+", text.lower()):
+        if len(token) <= 1:
+            continue
+        if token in TOOL_SEARCH_STOP_WORDS:
+            continue
+        tokens.append(token)
+    return tokens
+
+
+def _latest_user_message_text(conversation_messages: Sequence[conversation.Content] | None) -> str:
+    if not conversation_messages:
+        return ""
+
+    for message in reversed(conversation_messages):
+        if message.role == "user" and getattr(message, "content", None):
+            return str(message.content)
+
+    return ""
+
+
+def select_relevant_tools(
+    llm_api: llm.APIInstance,
+    conversation_messages: Sequence[conversation.Content] | None = None,
+    entity_options: dict[str, Any] | None = None,
+) -> list[Any]:
+    tools = sorted(llm_api.tools, key=lambda t: t.name)
+    if len(tools) <= 1:
+        return tools
+
+    options = entity_options or {}
+    max_tools = int(options.get(CONF_MAX_TOOLS, DEFAULT_MAX_TOOLS))
+    if max_tools <= 0:
+        return tools
+
+    enable_tool_search = bool(options.get(CONF_ENABLE_TOOL_SEARCH, DEFAULT_ENABLE_TOOL_SEARCH))
+    if not enable_tool_search or len(tools) <= max_tools:
+        return tools
+
+    query_text = _latest_user_message_text(conversation_messages)
+    query_tokens = _tokenize_for_tool_search(query_text)
+
+    # Always keep compatibility tools that translate into service tools.
+    service_tools = [tool for tool in tools if tool.name.endswith(SERVICE_TOOL_NAME)]
+
+    if not query_tokens:
+        keep = service_tools + tools[:max_tools]
+        return list(dict.fromkeys(keep))[:max_tools]
+
+    scored: list[tuple[int, Any]] = []
+    for tool in tools:
+        if tool in service_tools:
+            continue
+
+        param_names = flatten_vol_schema(tool.parameters)
+        searchable = " ".join([
+            tool.name,
+            tool.description or "",
+            " ".join(param_names),
+        ]).lower()
+        name_text = tool.name.lower()
+        params_text = " ".join(param_names).lower()
+
+        score = 0
+        for token in query_tokens:
+            if token in name_text:
+                score += 5
+            elif token in params_text:
+                score += 3
+            elif token in searchable:
+                score += 1
+
+        if score > 0:
+            scored.append((score, tool))
+
+    scored.sort(key=lambda item: (-item[0], item[1].name))
+    selected = [tool for _, tool in scored]
+
+    if not selected:
+        keep = service_tools + tools[:max_tools]
+        return list(dict.fromkeys(keep))[:max_tools]
+
+    final = service_tools + selected
+    return list(dict.fromkeys(final))[:max_tools]
+
+
+def get_oai_formatted_tools(
+    llm_api: llm.APIInstance,
+    domains: list[str],
+    conversation_messages: Sequence[conversation.Content] | None = None,
+    entity_options: dict[str, Any] | None = None,
+) -> List[ChatCompletionTool]:
     result: List[ChatCompletionTool] = []
+    selected_tools = select_relevant_tools(llm_api, conversation_messages, entity_options)
 
     # sort tools by name to improve cache hits
-    for tool in sorted(llm_api.tools, key=lambda t: t.name):
+    for tool in selected_tools:
         # when combining with home assistant llm APIs, it adds a prefix to differentiate tools; compare against the suffix here
         if tool.name.endswith(SERVICE_TOOL_NAME):
             result.extend([{

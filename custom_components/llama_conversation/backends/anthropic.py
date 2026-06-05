@@ -39,7 +39,11 @@ from custom_components.llama_conversation.const import (
 )
 
 from custom_components.llama_conversation.entity import LocalLLMClient, TextGenerationResult
-from custom_components.llama_conversation.utils import get_file_contents_base64, parse_tool_arguments_with_repair_fallback
+from custom_components.llama_conversation.utils import (
+    get_file_contents_base64,
+    parse_tool_arguments_with_repair_fallback,
+    select_relevant_tools,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -136,11 +140,13 @@ def _convert_to_anthropic_messages(
 
 def _convert_tools_to_anthropic_format(
     llm_api: llm.APIInstance,
+    conversation_messages: List[conversation.Content] | None = None,
+    entity_options: dict[str, Any] | None = None,
 ) -> List[Dict[str, Any]]:
     """Convert Home Assistant LLM tools to Anthropic tool format."""
     tools: List[Dict[str, Any]] = []
 
-    for tool in sorted(llm_api.tools, key=lambda t: t.name):
+    for tool in select_relevant_tools(llm_api, conversation_messages, entity_options):
         schema = convert_to_openapi(tool.parameters, custom_serializer=llm_api.custom_serializer)
         tools.append({
             "name": tool.name,
@@ -319,7 +325,7 @@ class AnthropicAPIClient(LocalLLMClient):
         # Prepare tools if available and not using legacy tool calling
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = _convert_tools_to_anthropic_format(llm_api)
+            tools = _convert_tools_to_anthropic_format(llm_api, conversation, entity_options)
 
         _LOGGER.debug(
             "Generating completion with model=%s, %d messages, and %d tools...",
@@ -443,7 +449,7 @@ class AnthropicAPIClient(LocalLLMClient):
 
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = _convert_tools_to_anthropic_format(llm_api)
+            tools = _convert_tools_to_anthropic_format(llm_api, conversation, entity_options)
 
         request_params: Dict[str, Any] = {
             "model": model_name,

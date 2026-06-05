@@ -224,7 +224,12 @@ class OllamaAPIClient(LocalLLMClient):
         messages = get_oai_formatted_messages(conversation, tool_args_to_str=False, tool_result_to_str=tool_response_as_string)
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            tools = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
         keep_alive_payload = self._format_keep_alive(keep_alive)
 
         async def anext_token() -> AsyncGenerator[Tuple[Optional[str], Optional[List[dict]]], None]:
@@ -294,7 +299,12 @@ class OllamaAPIClient(LocalLLMClient):
         messages = get_oai_formatted_messages(conversation, tool_args_to_str=False, tool_result_to_str=tool_response_as_string)
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            tools = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
         keep_alive_payload = self._format_keep_alive(keep_alive)
 
         client = self._build_client(timeout=timeout)

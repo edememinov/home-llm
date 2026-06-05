@@ -74,6 +74,8 @@ from .const import (
     CONF_TOOL_CALL_SUFFIX,
     CONF_ENABLE_LEGACY_TOOL_CALLING,
     CONF_TOOL_RESPONSE_AS_STRING,
+    CONF_ENABLE_TOOL_SEARCH,
+    CONF_MAX_TOOLS,
     CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
     CONF_USE_GBNF_GRAMMAR,
     CONF_GBNF_GRAMMAR_FILE,
@@ -129,6 +131,8 @@ from .const import (
     DEFAULT_TOOL_CALL_SUFFIX,
     DEFAULT_ENABLE_LEGACY_TOOL_CALLING,
     DEFAULT_TOOL_RESPONSE_AS_STRING,
+    DEFAULT_ENABLE_TOOL_SEARCH,
+    DEFAULT_MAX_TOOLS,
     DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION,
     DEFAULT_USE_GBNF_GRAMMAR,
     DEFAULT_GBNF_GRAMMAR_FILE,
@@ -677,6 +681,16 @@ def local_llama_config_option_schema(
             description={"suggested_value": options.get(CONF_TOOL_RESPONSE_AS_STRING)},
             default=DEFAULT_TOOL_RESPONSE_AS_STRING
         ): bool,
+        vol.Required(
+            CONF_ENABLE_TOOL_SEARCH,
+            description={"suggested_value": options.get(CONF_ENABLE_TOOL_SEARCH, DEFAULT_ENABLE_TOOL_SEARCH)},
+            default=options.get(CONF_ENABLE_TOOL_SEARCH, DEFAULT_ENABLE_TOOL_SEARCH),
+        ): BooleanSelector(BooleanSelectorConfig()),
+        vol.Required(
+            CONF_MAX_TOOLS,
+            description={"suggested_value": options.get(CONF_MAX_TOOLS, DEFAULT_MAX_TOOLS)},
+            default=options.get(CONF_MAX_TOOLS, DEFAULT_MAX_TOOLS),
+        ): NumberSelector(NumberSelectorConfig(min=1, max=512, step=1, mode=NumberSelectorMode.BOX)),
     }
 
     if subentry_type == ai_task.DOMAIN:
@@ -1062,6 +1076,8 @@ def local_llama_config_option_schema(
         CONF_MAX_TOOL_CALL_ITERATIONS,
         CONF_ENABLE_LEGACY_TOOL_CALLING,
         CONF_TOOL_RESPONSE_AS_STRING,
+        CONF_ENABLE_TOOL_SEARCH,
+        CONF_MAX_TOOLS,
         CONF_USE_GBNF_GRAMMAR,
         CONF_GBNF_GRAMMAR_FILE,
         # integration specific options

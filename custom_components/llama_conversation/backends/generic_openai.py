@@ -140,7 +140,12 @@ class GenericOpenAIAPIClient(LocalLLMClient):
 
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            tools = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
             request_params["tools"] = tools
 
         _LOGGER.debug(f"Generating completion with {len(messages)} messages and {len(tools) if tools else 0} tools...")
@@ -201,7 +206,12 @@ class GenericOpenAIAPIClient(LocalLLMClient):
             }
 
         if llm_api and not enable_legacy_tool_calling:
-            request_params["tools"] = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            request_params["tools"] = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
 
         _LOGGER.debug(f"Generating non-stream completion with {len(messages)} messages...")
 

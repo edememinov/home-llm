@@ -470,7 +470,12 @@ class LlamaCppClient(LocalLLMClient):
         messages = get_oai_formatted_messages(conversation, tool_result_to_str=tool_response_as_string)
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            tools = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
 
         _LOGGER.debug(f"Generating completion with {len(messages)} messages and {len(tools) if tools else 0} tools...")
 
@@ -533,7 +538,12 @@ class LlamaCppClient(LocalLLMClient):
         messages = get_oai_formatted_messages(conversation, tool_result_to_str=tool_response_as_string)
         tools = None
         if llm_api and not enable_legacy_tool_calling:
-            tools = get_oai_formatted_tools(llm_api, self._async_get_all_exposed_domains())
+            tools = get_oai_formatted_tools(
+                llm_api,
+                self._async_get_all_exposed_domains(),
+                conversation,
+                entity_options,
+            )
 
         response_json_schema = entity_options.get(CONF_RESPONSE_JSON_SCHEMA)
         response_format: Optional[ChatCompletionRequestResponseFormat] = None
